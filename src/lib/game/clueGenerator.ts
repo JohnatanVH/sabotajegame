@@ -1,325 +1,275 @@
 // ============================================================================
-// GENERADOR DE PISTAS MEJORADO - ACERTIJOS Y LÓGICA
+// GENERADOR DE PISTAS MEJORADO - LÓGICA REAL DE DEDUCCIÓN
 // ============================================================================
 
 import { PlayerRole } from '@/types/game.types';
 
 /**
- * Tipo de pista según su naturaleza lógica
+ * Tipos de pistas que requieren cruzar información
  */
-type ClueCategory = 
-  | 'LOGIC_PUZZLE'      // Acertijo lógico
-  | 'PATTERN'           // Patrón o secuencia
-  | 'RIDDLE'            // Adivinanza
-  | 'CONDITIONAL'       // Condicional (si... entonces...)
-  | 'COMPARISON'        // Comparación entre opciones
-  | 'METAPHOR'          // Metáfora o pista indirecta
-  | 'CONTRADICTION';    // Pista contradictoria
+type ClueType = 
+  | 'RELATIONAL'      // Pistas sobre relación entre cables
+  | 'NEGATION'        // Pistas que eliminan opciones
+  | 'CONDITIONAL'     // Si X entonces Y
+  | 'POSITIONAL'      // Basadas en posición
+  | 'PROPERTY'        // Basadas en propiedades (color, temperatura)
+  | 'SABOTEUR_LIE';   // Pistas falsas pero creíbles
 
 /**
- * Pool de pistas por categoría
+ * Propiedades de cada cable para lógica
  */
-const CLUE_TEMPLATES = {
-  LOGIC_PUZZLE: [
-    'Si el cable correcto no es frío, entonces está entre los cálidos.',
-    'Dos cables comparten una propiedad. Solo uno de ellos es la solución.',
-    'El cable correcto está exactamente a dos posiciones del azul.',
-    'Entre los cables primarios, solo uno es seguro.',
-    'La solución no está en los extremos del espectro de colores.',
-  ],
-  
-  PATTERN: [
-    'Los cables siguen un patrón RGB. El correcto es el segundo.',
-    'De tres cables, el del medio es incorrecto.',
-    'El cable correcto está en una posición impar.',
-    'La respuesta sigue la secuencia: primario → secundario.',
-    'Dos cables tienen la misma temperatura cromática. Uno es correcto.',
-  ],
-  
-  RIDDLE: [
-    'No soy el cielo, pero puedo ser profundo. ¿Quién soy?',
-    'Ardo sin fuego, pero no destruyo. ¿Cuál soy?',
-    'Comparto nombre con la envidia. Soy seguro.',
-    'Brillo como el sol, pero no quemo.',
-    'Fluyo sin ser agua. Mi nombre lo dice todo.',
-  ],
-  
-  CONDITIONAL: [
-    'Si el rojo es incorrecto, entonces el verde es correcto.',
-    'Cuando hay amarillo, el azul siempre miente.',
-    'Si cortas un cable frío, la bomba explota.',
-    'El cable correcto solo funciona si el equipo confía.',
-    'Si ves rojo, piensa en lo opuesto.',
-  ],
-  
-  COMPARISON: [
-    'Entre rojo y azul, el más frío es seguro.',
-    'De dos cables cálidos, elige el menos intenso.',
-    'El cable correcto es más oscuro que el amarillo.',
-    'Compara primarios: el que está en la bandera francesa es correcto.',
-    'Entre tres opciones, la del medio es falsa.',
-  ],
-  
-  METAPHOR: [
-    'Donde hay vida, hay esperanza. Busca en la naturaleza.',
-    'El fuego engaña. Busca la calma.',
-    'La respuesta está en el equilibrio, no en los extremos.',
-    'Como el mar en calma, esa es la respuesta.',
-    'La sangre alerta, pero no salva.',
-  ],
-  
-  CONTRADICTION: [
-    'Uno de los cables cálidos es correcto... o tal vez no.',
-    'La información sobre el azul puede ser falsa.',
-    'Confía en los fríos, pero con precaución.',
-    'El rojo es seguro... según una fuente no verificada.',
-    'Evita el verde... a menos que sea la única opción.',
-  ],
-};
-
-/**
- * Mapeo de colores a propiedades para lógica
- */
-const COLOR_PROPERTIES: Record<string, {
-  temperature: 'warm' | 'cold';
-  primary: boolean;
+const CABLE_PROPERTIES: Record<string, {
+  color: string;
+  isPrimary: boolean;
+  isWarm: boolean;
   position: number;
-  associations: string[];
+  adjacent: string[];
 }> = {
   red: { 
-    temperature: 'warm', 
-    primary: true, 
+    color: 'rojo', 
+    isPrimary: true, 
+    isWarm: true, 
     position: 0,
-    associations: ['fuego', 'sangre', 'peligro', 'pasión']
+    adjacent: ['blue']
   },
   blue: { 
-    temperature: 'cold', 
-    primary: true, 
+    color: 'azul', 
+    isPrimary: true, 
+    isWarm: false, 
     position: 1,
-    associations: ['agua', 'cielo', 'calma', 'profundidad']
+    adjacent: ['red', 'green']
   },
   green: { 
-    temperature: 'cold', 
-    primary: false, 
+    color: 'verde', 
+    isPrimary: false, 
+    isWarm: false, 
     position: 2,
-    associations: ['naturaleza', 'vida', 'envidia', 'equilibrio']
+    adjacent: ['blue', 'yellow']
   },
   yellow: { 
-    temperature: 'warm', 
-    primary: true, 
+    color: 'amarillo', 
+    isPrimary: true, 
+    isWarm: true, 
     position: 3,
-    associations: ['sol', 'luz', 'energía', 'brillo']
+    adjacent: ['green']
   },
 };
 
 /**
- * Genera una pista inteligente según el rol y la respuesta correcta
+ * Genera una pista que requiere deducción cruzada
  */
 export const generateClue = (
   role: PlayerRole,
   correctOptionId: string,
-  allOptionIds: string[],
-  difficultyLevel: number = 0.5
+  allOptionIds: string[]
 ): string => {
-  // El saboteador recibe pista especial
+  // Saboteadores reciben pistas falsas pero creíbles
   if (role === 'SABOTEUR') {
-    return generateSaboteurClue();
+    return generateSaboteurClue(correctOptionId, allOptionIds);
   }
   
-  // Inocentes reciben pistas variadas
-  return generateIntelligentClue(correctOptionId, allOptionIds, difficultyLevel);
+  // Inocentes reciben pistas que requieren combinar información
+  return generateInnocentClue(correctOptionId, allOptionIds);
 };
 
 /**
- * Genera pista del saboteador
+ * Genera pista para inocentes (VERDADERA pero requiere deducción)
  */
-const generateSaboteurClue = (): string => {
-  const messages = [
-    '🎭 SABOTEADOR: No conoces la solución. Observa las dudas del grupo y empuja hacia el error sin exponerte.',
-    '🎭 SABOTEADOR: Tu misión es crear desconfianza. Cuestiona las pistas más seguras cuando sea el momento.',
-    '🎭 SABOTEADOR: Aparenta duda cuando el grupo esté cerca de acertar. Simula tener información útil.',
-  ];
-  
-  return messages[Math.floor(Math.random() * messages.length)];
-};
-
-/**
- * Genera pista inteligente para inocentes
- */
-const generateIntelligentClue = (
-  correctOptionId: string,
-  allOptionIds: string[],
-  difficultyLevel: number
-): string => {
-  const correctProps = COLOR_PROPERTIES[correctOptionId];
-  const incorrectOptions = allOptionIds.filter(id => id !== correctOptionId);
-  
-  // Seleccionar categoría según dificultad
-  const categories: ClueCategory[] = difficultyLevel > 0.7
-    ? ['RIDDLE', 'METAPHOR', 'CONTRADICTION', 'CONDITIONAL']
-    : ['LOGIC_PUZZLE', 'PATTERN', 'COMPARISON', 'CONDITIONAL'];
-  
-  const category = categories[Math.floor(Math.random() * categories.length)];
-  
-  // Generar pista según categoría
-  switch (category) {
-    case 'LOGIC_PUZZLE':
-      return generateLogicPuzzle(correctOptionId, correctProps, allOptionIds);
-    
-    case 'PATTERN':
-      return generatePatternClue(correctOptionId, allOptionIds);
-    
-    case 'RIDDLE':
-      return generateRiddle(correctOptionId, correctProps);
-    
-    case 'CONDITIONAL':
-      return generateConditional(correctOptionId, incorrectOptions);
-    
-    case 'COMPARISON':
-      return generateComparison(correctOptionId, incorrectOptions);
-    
-    case 'METAPHOR':
-      return generateMetaphor(correctOptionId, correctProps);
-    
-    case 'CONTRADICTION':
-      return generateContradiction(correctOptionId, allOptionIds);
-    
-    default:
-      return generateLogicPuzzle(correctOptionId, correctProps, allOptionIds);
-  }
-};
-
-/**
- * Genera pista de lógica
- */
-const generateLogicPuzzle = (
+const generateInnocentClue = (
   correctId: string,
-  props: typeof COLOR_PROPERTIES[string],
   allIds: string[]
 ): string => {
-  const templates = [
-    `El cable seguro tiene temperatura ${props.temperature === 'warm' ? 'cálida' : 'fría'}.`,
-    `De los ${allIds.length} cables, ${props.primary ? 'uno primario' : 'uno secundario'} es correcto.`,
-    `Busca un cable ${props.temperature === 'warm' ? 'cálido' : 'frío'}. Ahí está la respuesta.`,
-    `Entre los cables, el que representa "${props.associations[0]}" es seguro.`,
+  const correct = CABLE_PROPERTIES[correctId];
+  const incorrect = allIds.filter(id => id !== correctId).map(id => CABLE_PROPERTIES[id]);
+  
+  // Pool de pistas verdaderas (requieren cruzar con otras pistas)
+  const clueTemplates: Array<() => string> = [
+    // PISTAS RELACIONALES
+    () => {
+      const otherCable = incorrect[Math.floor(Math.random() * incorrect.length)];
+      if (correct.isPrimary && !otherCable.isPrimary) {
+        return `Entre ${correct.color} y ${otherCable.color}, el primario es correcto`;
+      }
+      if (correct.isWarm !== otherCable.isWarm) {
+        return `Entre ${correct.color} y ${otherCable.color}, el ${correct.isWarm ? 'cálido' : 'frío'} es seguro`;
+      }
+      return `El cable ${correct.color} es más seguro que ${otherCable.color}`;
+    },
+    
+    // PISTAS DE NEGACIÓN
+    () => {
+      const wrongCables = incorrect.slice(0, 2);
+      return `El cable correcto NO es ${wrongCables.map(c => c.color).join(' ni ')}`;
+    },
+    
+    // PISTAS POSICIONALES
+    () => {
+      if (correct.position === 0) return `El cable correcto está en el extremo izquierdo`;
+      if (correct.position === 3) return `El cable correcto está en el extremo derecho`;
+      if (correct.position === 1 || correct.position === 2) {
+        return `El cable correcto NO está en los extremos`;
+      }
+      return `El cable correcto está en posición ${correct.position + 1}`;
+    },
+    
+    // PISTAS DE ADYACENCIA
+    () => {
+      const adjacentWrong = incorrect.find(c => correct.adjacent.includes(c.color.toLowerCase()));
+      if (adjacentWrong) {
+        return `El cable correcto está junto al ${adjacentWrong.color}`;
+      }
+      return `El cable correcto NO tiene cables fríos a su lado`;
+    },
+    
+    // PISTAS CONDICIONALES
+    () => {
+      const wrongCable = incorrect[0];
+      return `Si ${wrongCable.color} es incorrecto, entonces ${correct.color} es correcto`;
+    },
+    
+    // PISTAS DE PROPIEDADES
+    () => {
+      if (correct.isPrimary) {
+        return `El cable correcto es un color primario`;
+      }
+      return `El cable correcto NO es primario`;
+    },
+    
+    () => {
+      if (correct.isWarm) {
+        return `El cable correcto tiene temperatura cálida`;
+      }
+      return `El cable correcto tiene temperatura fría`;
+    },
+    
+    // PISTAS DE ELIMINACIÓN PARCIAL
+    () => {
+      const wrongType = incorrect.filter(c => c.isWarm === incorrect[0].isWarm);
+      if (wrongType.length >= 2) {
+        const temp = wrongType[0].isWarm ? 'cálidos' : 'fríos';
+        return `Al menos uno de los cables ${temp} es incorrecto`;
+      }
+      return `No todos los cables primarios son seguros`;
+    },
+    
+    // PISTAS DE COMBINACIÓN
+    () => {
+      const countPrimary = allIds.filter(id => CABLE_PROPERTIES[id].isPrimary).length;
+      if (correct.isPrimary) {
+        return `Hay ${countPrimary} cables primarios. Uno de ellos es correcto`;
+      }
+      return `De los ${countPrimary} cables primarios, ninguno es correcto`;
+    },
   ];
   
-  return templates[Math.floor(Math.random() * templates.length)];
+  // Seleccionar una pista aleatoria
+  const selectedTemplate = clueTemplates[Math.floor(Math.random() * clueTemplates.length)];
+  return selectedTemplate();
 };
 
 /**
- * Genera pista de patrón
+ * Genera pista para saboteadores (FALSA pero creíble)
  */
-const generatePatternClue = (correctId: string, allIds: string[]): string => {
-  const position = allIds.indexOf(correctId);
-  
-  const templates = [
-    `El cable correcto está en posición ${position + 1} de ${allIds.length}.`,
-    `No es el primero ni el último. ${allIds.length > 3 ? 'Busca en el medio.' : ''}`,
-    `De izquierda a derecha, el cable #${position + 1} es seguro.`,
-  ];
-  
-  return templates[Math.floor(Math.random() * templates.length)];
-};
-
-/**
- * Genera adivinanza
- */
-const generateRiddle = (
+const generateSaboteurClue = (
   correctId: string,
-  props: typeof COLOR_PROPERTIES[string]
+  allIds: string[]
 ): string => {
-  const association = props.associations[Math.floor(Math.random() * props.associations.length)];
+  const correct = CABLE_PROPERTIES[correctId];
+  const incorrectIds = allIds.filter(id => id !== correctId);
+  const wrongCable = CABLE_PROPERTIES[incorrectIds[Math.floor(Math.random() * incorrectIds.length)]];
   
-  const riddles: Record<string, string[]> = {
-    red: [
-      'Ardo sin fuego, señalo peligro, pero hoy no soy la respuesta.',
-      'Comparto color con la pasión, pero la calma es lo que necesitas.',
-    ],
-    blue: [
-      'Profundo como el mar, tranquilo como el cielo. Ahí encontrarás paz.',
-      'No soy el fuego, soy su opuesto. Búscame.',
-    ],
-    green: [
-      'Donde crece la vida, ahí está la esperanza. Ese soy yo.',
-      'Entre lo cálido y lo frío, soy el equilibrio perfecto.',
-    ],
-    yellow: [
-      'Brillo como el astro rey, pero no quemo. Ilumino el camino.',
-      'Soy luz pura, energía sin calor. Confía en mí.',
-    ],
-  };
-  
-  const options = riddles[correctId] || [`La respuesta está en "${association}".`];
-  return options[Math.floor(Math.random() * options.length)];
-};
-
-/**
- * Genera pista condicional
- */
-const generateConditional = (correctId: string, incorrectIds: string[]): string => {
-  const wrongId = incorrectIds[Math.floor(Math.random() * incorrectIds.length)];
-  
-  const templates = [
-    `Si ${wrongId} es correcto, todos perdemos. Busca otra opción.`,
-    `El ${correctId} es seguro solo si confías en la lógica.`,
-    `Cuando veas ${wrongId}, piensa en lo contrario.`,
+  // Pistas falsas que suenan verdaderas
+  const saboteurClues = [
+    // Mentir sobre propiedades
+    `El cable correcto es ${!correct.isWarm ? 'cálido' : 'frío'}`,
+    
+    // Mentir sobre posición
+    () => {
+      if (correct.position <= 1) return `El cable correcto está en la mitad derecha`;
+      return `El cable correcto está en la mitad izquierda`;
+    },
+    
+    // Señalar un cable incorrecto
+    `Entre ${correct.color} y ${wrongCable.color}, ${wrongCable.color} es el correcto`,
+    
+    // Mentira sobre tipo
+    `El cable correcto ${correct.isPrimary ? 'NO' : 'SÍ'} es primario`,
+    
+    // Contradicción sutil
+    () => {
+      const otherWrong = incorrectIds[1] || incorrectIds[0];
+      return `El cable ${otherWrong} es muy probable. Confía en mí`;
+    },
+    
+    // Negación falsa
+    `El cable correcto NO es ${correct.color}`,
+    
+    // Pista ambigua que empuja al error
+    `He visto que los cables ${wrongCable.isWarm ? 'cálidos' : 'fríos'} suelen ser correctos`,
+    
+    // Crear urgencia falsa
+    `Rápido, cortad el ${wrongCable.color} antes de que sea tarde`,
   ];
   
-  return templates[Math.floor(Math.random() * templates.length)];
+  const selectedClue = saboteurClues[Math.floor(Math.random() * saboteurClues.length)];
+  return typeof selectedClue === 'function' ? selectedClue() : selectedClue;
 };
 
 /**
- * Genera comparación
- */
-const generateComparison = (correctId: string, incorrectIds: string[]): string => {
-  const compareWith = incorrectIds[0];
-  const correctProps = COLOR_PROPERTIES[correctId];
-  const compareProps = COLOR_PROPERTIES[compareWith];
-  
-  if (correctProps.temperature !== compareProps.temperature) {
-    return `Entre ${correctId} y ${compareWith}, el ${correctProps.temperature === 'cold' ? 'más frío' : 'más cálido'} es correcto.`;
-  }
-  
-  return `De los cables similares, ${correctId} es el seguro.`;
-};
-
-/**
- * Genera metáfora
- */
-const generateMetaphor = (
-  correctId: string,
-  props: typeof COLOR_PROPERTIES[string]
-): string => {
-  const association = props.associations[0];
-  
-  const templates = [
-    `Donde hay ${association}, hay seguridad.`,
-    `La respuesta fluye como ${association}.`,
-    `Piensa en ${association}. Ahí está tu cable.`,
-  ];
-  
-  return templates[Math.floor(Math.random() * templates.length)];
-};
-
-/**
- * Genera contradicción (pista difícil)
- */
-const generateContradiction = (correctId: string, allIds: string[]): string => {
-  const wrongId = allIds.find(id => id !== correctId) || allIds[0];
-  
-  const templates = [
-    `El ${wrongId} parece seguro... pero las apariencias engañan.`,
-    `Dicen que ${correctId} es peligroso. No siempre hay que creer todo.`,
-    `Información no verificada: evita ${correctId}. (¿Confías en esto?)`,
-  ];
-  
-  return templates[Math.floor(Math.random() * templates.length)];
-};
-
-/**
- * Valida si una pista está bien formada
+ * Valida que una pista sea útil (no demasiado obvia)
  */
 export const validateClue = (clue: string): boolean => {
-  return clue.length > 10 && clue.length < 300;
+  // Pistas demasiado cortas no son útiles
+  if (clue.length < 15) return false;
+  
+  // Pistas que revelan directamente la respuesta
+  const obviousPatterns = [
+    /el cable (rojo|azul|verde|amarillo) es correcto/i,
+    /corta el cable (rojo|azul|verde|amarillo)/i,
+    /la respuesta es (rojo|azul|verde|amarillo)/i,
+  ];
+  
+  return !obviousPatterns.some(pattern => pattern.test(clue));
+};
+
+/**
+ * Genera un set completo de pistas para todos los jugadores
+ * Garantiza que las pistas sean complementarias
+ */
+export const generateClueSet = (
+  playerCount: number,
+  saboteurCount: number,
+  correctId: string,
+  allIds: string[]
+): string[] => {
+  const clues: string[] = [];
+  const innocentCount = playerCount - saboteurCount;
+  
+  // Generar pistas para inocentes
+  for (let i = 0; i < innocentCount; i++) {
+    let clue: string;
+    let attempts = 0;
+    
+    do {
+      clue = generateInnocentClue(correctId, allIds);
+      attempts++;
+    } while (clues.includes(clue) && attempts < 10);
+    
+    clues.push(clue);
+  }
+  
+  // Generar pistas para saboteadores
+  for (let i = 0; i < saboteurCount; i++) {
+    let clue: string;
+    let attempts = 0;
+    
+    do {
+      clue = generateSaboteurClue(correctId, allIds);
+      attempts++;
+    } while (clues.includes(clue) && attempts < 10);
+    
+    clues.push(clue);
+  }
+  
+  return clues;
 };

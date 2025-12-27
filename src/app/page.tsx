@@ -8,8 +8,7 @@ import { WarningScreen } from '@/components/screens/WarningScreen';
 import { RoleAssignmentScreen } from '@/components/screens/RoleAssignmentScreen';
 import { MissionScreen } from '@/components/screens/MissionScreen';
 import { ResolutionScreen } from '@/components/screens/ResolutionScreen';
-// ❌ NO IMPORTAR ESTO: import { FinalJudgmentScreen } from '@/components/screens/FinalJudgmentScreen';
-import { GroupJudgmentScreen } from '@/components/screens/GroupJudgmentScreen'; // ✅ Esta debe estar
+import { GroupJudgmentScreen } from '@/components/screens/GroupJudgmentScreen';
 import { RevelationScreen } from '@/components/screens/RevelationScreen';
 import { GroupVotingScreen } from '@/components/screens/GroupVotingScreen';
 
@@ -17,6 +16,7 @@ export default function Home() {
   const {
     gameState,
     currentPlayer,
+    timePressureWarning, // ⚡ NUEVO
     goToConfig,
     startWarning,
     assignRolesAndClues,
@@ -58,6 +58,7 @@ export default function Home() {
             currentRound={gameState.currentRound}
             totalRounds={gameState.totalRounds}
             options={gameState.currentOptions}
+            lastDecisionTime={gameState.lastDecisionTime} // ⚡ NUEVO
             onStartVoting={startVoting}
           />
         );
@@ -85,7 +86,6 @@ export default function Home() {
         );
 
       case 'FINAL_JUDGMENT':
-        // ✅ Debe usar GroupJudgmentScreen, NO FinalJudgmentScreen
         return (
           <GroupJudgmentScreen
             players={gameState.players}

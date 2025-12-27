@@ -1,22 +1,17 @@
 // ============================================================================
-// LÓGICA CENTRAL DEL JUEGO
+// LÓGICA CENTRAL DEL JUEGO - CON PRESIÓN DE TIEMPO
 // ============================================================================
 
 import { GameState, DecisionOption, Player, TimelineEvent } from '@/types/game.types';
-import { GAME_CONFIG } from '@/constants/gameConfig';
+import { GAME_CONFIG, TIME_PRESSURE_CONFIG } from '@/constants/gameConfig';
 
 /**
  * Inicializa el estado del juego
- * 
- * @param playerCount - Número de jugadores
- * @param saboteurCount - Número de saboteadores
- * @returns Estado inicial del juego
  */
 export const initializeGame = (
   playerCount: number,
   saboteurCount: number
 ): GameState => {
-  // Crear jugadores base
   const players: Player[] = Array.from({ length: playerCount }, (_, i) => ({
     id: `player-${i + 1}`,
     name: `Jugador ${i + 1}`,
@@ -26,6 +21,7 @@ export const initializeGame = (
     currentVote: null,
     ping: null,
     pingsUsed: 0,
+    suspicionMarkers: [], // ⚡ NUEVO
   }));
 
   return {
@@ -46,21 +42,21 @@ export const initializeGame = (
     identifiedSaboteur: null,
     currentEvent: null,
     timeline: [],
+    lastDecisionTime: GAME_CONFIG.baseTimeSeconds, // ⚡ NUEVO
   };
 };
 
 /**
  * Genera opciones de decisión para una ronda
- * 
- * @returns Array de opciones con una correcta marcada
  */
-export const generateDecisionOptions = (): {
+export const generateDecisionOptions = (round: number = 1): {
   options: DecisionOption[];
   correctId: string;
 } => {
+  // Ronda 1: 4 cables (más fácil)
+  // Ronda 2: 4 cables (mismo nivel de dificultad)
   const optionIds = ['red', 'blue', 'green', 'yellow'];
   
-  // Seleccionar aleatoriamente cuál es la correcta
   const correctId = optionIds[Math.floor(Math.random() * optionIds.length)];
   
   const options: DecisionOption[] = optionIds.map(id => ({
@@ -75,35 +71,27 @@ export const generateDecisionOptions = (): {
 
 /**
  * Procesa el resultado de una votación
- * 
- * @param gameState - Estado actual del juego
- * @returns Estado actualizado con resultado
  */
 export const processVotingResult = (gameState: GameState): GameState => {
   const { currentOptions } = gameState;
   
-  // Encontrar la opción más votada
   const sortedOptions = [...currentOptions].sort((a, b) => b.votes - a.votes);
   const winningOption = sortedOptions[0];
   
-  // Verificar si hay empate
-  const hastie = sortedOptions.length > 1 && sortedOptions[0].votes === sortedOptions[1].votes;
+  const hasTie = sortedOptions.length > 1 && sortedOptions[0].votes === sortedOptions[1].votes;
   
   let newStability = gameState.stability;
   let isCorrect = false;
   
-  if (hastie) {
-    // Empate: se ejecuta la opción más peligrosa (incorrecta)
+  if (hasTie) {
     const incorrectOptions = sortedOptions.filter(opt => !opt.isCorrect);
-    isCorrect = incorrectOptions.length === 0; // Si todas son correctas (imposible), es correcto
+    isCorrect = incorrectOptions.length === 0;
     newStability = isCorrect ? newStability : newStability - 1;
   } else {
-    // Decisión normal
     isCorrect = winningOption.isCorrect;
     newStability = isCorrect ? newStability : newStability - 1;
   }
   
-  // Agregar evento a timeline
   const timelineEvent: TimelineEvent = {
     timestamp: gameState.totalTime - gameState.timeLeft,
     type: 'DECISION',
@@ -121,50 +109,73 @@ export const processVotingResult = (gameState: GameState): GameState => {
     ...gameState,
     stability: newStability,
     timeline: [...gameState.timeline, timelineEvent],
+    lastDecisionTime: gameState.timeLeft, // ⚡ Actualizar tiempo de última decisión
+  };
+};
+
+/**
+ * ⚡ NUEVO: Verifica si se debe aplicar penalización por indecisión
+ */
+export const checkTimePressurePenalty = (gameState: GameState): {
+  shouldApplyPenalty: boolean;
+  timeUntilPenalty: number;
+} => {
+  if (!TIME_PRESSURE_CONFIG.enabled) {
+    return { shouldApplyPenalty: false, timeUntilPenalty: 0 };
+  }
+  
+  const timeSinceLastDecision = gameState.lastDecisionTime - gameState.timeLeft;
+  const timeUntilPenalty = TIME_PRESSURE_CONFIG.intervalSeconds - timeSinceLastDecision;
+  
+  const shouldApplyPenalty = timeSinceLastDecision >= TIME_PRESSURE_CONFIG.intervalSeconds;
+  
+  return { shouldApplyPenalty, timeUntilPenalty: Math.max(0, timeUntilPenalty) };
+};
+
+/**
+ * ⚡ NUEVO: Aplica penalización por indecisión
+ */
+export const applyTimePressurePenalty = (gameState: GameState): GameState => {
+  const newStability = Math.max(0, gameState.stability - TIME_PRESSURE_CONFIG.stabilityPenalty);
+  
+  const timelineEvent: TimelineEvent = {
+    timestamp: gameState.totalTime - gameState.timeLeft,
+    type: 'EVENT',
+    description: `⏱️ Penalización por indecisión: -${TIME_PRESSURE_CONFIG.stabilityPenalty} estabilidad`,
+    data: {
+      reason: 'TIME_PRESSURE',
+      penalty: TIME_PRESSURE_CONFIG.stabilityPenalty,
+    },
+  };
+  
+  return {
+    ...gameState,
+    stability: newStability,
+    timeline: [...gameState.timeline, timelineEvent],
+    lastDecisionTime: gameState.timeLeft, // Resetear contador
   };
 };
 
 /**
  * Verifica si la misión ha terminado
- * 
- * @param gameState - Estado actual del juego
- * @returns true si la misión terminó (éxito o fracaso)
  */
 export const isMissionOver = (gameState: GameState): boolean => {
-  // Fracaso por estabilidad
-  if (gameState.stability <= 0) {
-    return true;
-  }
-  
-  // Fracaso por tiempo
-  if (gameState.timeLeft <= 0) {
-    return true;
-  }
-  
-  // Éxito por completar todas las rondas
-  if (gameState.currentRound > gameState.totalRounds) {
-    return true;
-  }
+  if (gameState.stability <= 0) return true;
+  if (gameState.timeLeft <= 0) return true;
+  if (gameState.currentRound > gameState.totalRounds) return true;
   
   return false;
 };
 
 /**
  * Determina el resultado de la misión
- * 
- * @param gameState - Estado actual del juego
- * @returns true si la misión fue exitosa
  */
 export const determineMissionSuccess = (gameState: GameState): boolean => {
-  // Éxito: completó todas las rondas con estabilidad > 0
   return gameState.currentRound > gameState.totalRounds && gameState.stability > 0;
 };
 
 /**
- * Resetea los votos de todos los jugadores para una nueva ronda
- * 
- * @param players - Array de jugadores
- * @returns Array de jugadores con votos reseteados
+ * Resetea los votos de todos los jugadores
  */
 export const resetPlayerVotes = (players: Player[]): Player[] => {
   return players.map(player => ({
@@ -177,11 +188,6 @@ export const resetPlayerVotes = (players: Player[]): Player[] => {
 
 /**
  * Registra el voto de un jugador
- * 
- * @param players - Array de jugadores
- * @param playerId - ID del jugador que vota
- * @param optionId - ID de la opción votada
- * @returns Array de jugadores actualizado
  */
 export const registerVote = (
   players: Player[],
@@ -197,11 +203,6 @@ export const registerVote = (
 
 /**
  * Registra el ping de un jugador
- * 
- * @param players - Array de jugadores
- * @param playerId - ID del jugador
- * @param pingType - Tipo de ping (SAFE o SUSPICIOUS)
- * @returns Array de jugadores actualizado
  */
 export const registerPing = (
   players: Player[],
@@ -217,10 +218,6 @@ export const registerPing = (
 
 /**
  * Cuenta los votos para cada opción
- * 
- * @param players - Array de jugadores
- * @param options - Opciones de decisión
- * @returns Opciones con votos contabilizados
  */
 export const countVotes = (
   players: Player[],
@@ -228,19 +225,16 @@ export const countVotes = (
 ): DecisionOption[] => {
   const voteCounts: Record<string, number> = {};
   
-  // Inicializar conteo
   options.forEach(opt => {
     voteCounts[opt.id] = 0;
   });
   
-  // Contar votos
   players.forEach(player => {
     if (player.currentVote && voteCounts[player.currentVote] !== undefined) {
       voteCounts[player.currentVote]++;
     }
   });
   
-  // Actualizar opciones
   return options.map(opt => ({
     ...opt,
     votes: voteCounts[opt.id],
@@ -249,20 +243,53 @@ export const countVotes = (
 
 /**
  * Verifica si todos los jugadores han votado
- * 
- * @param players - Array de jugadores
- * @returns true si todos votaron
  */
 export const allPlayersVoted = (players: Player[]): boolean => {
   return players.every(player => player.hasVoted);
 };
 
 /**
+ * ⚡ NUEVO: Añade marcador de sospecha a un jugador
+ */
+export const addSuspicionMarker = (
+  players: Player[],
+  playerId: string,
+  markerType: string,
+  round: number
+): Player[] => {
+  return players.map(player =>
+    player.id === playerId
+      ? {
+          ...player,
+          suspicionMarkers: [
+            ...(player.suspicionMarkers || []),
+            { type: markerType, round },
+          ],
+        }
+      : player
+  );
+};
+
+/**
+ * ⚡ NUEVO: Detecta comportamiento sospechoso automáticamente
+ */
+export const detectSuspiciousBehavior = (
+  player: Player,
+  votedOption: string,
+  correctOption: string,
+  round: number
+): { hasSuspicion: boolean; markerType: string | null } => {
+  // Si votó por la opción incorrecta cuando tenía información
+  if (votedOption !== correctOption && player.clue) {
+    // Analizar si su pista contradice su voto (simplificado)
+    return { hasSuspicion: true, markerType: 'VOTED_AGAINST_CLUE' };
+  }
+  
+  return { hasSuspicion: false, markerType: null };
+};
+
+/**
  * Calcula el resultado final del juego
- * 
- * @param missionSuccess - Si la misión fue exitosa
- * @param saboteurIdentified - Si se identificó al saboteador
- * @returns Mensaje del resultado
  */
 export const calculateFinalResult = (
   missionSuccess: boolean,
@@ -283,7 +310,7 @@ export const calculateFinalResult = (
   if (missionSuccess && !saboteurIdentified) {
     return {
       title: '⚖️ EMPATE TÉCNICO',
-      description: 'Completasteis la misión, pero el saboteador se infiltró',
+      description: 'Completasteis la misión, pero el saboteador escapó',
       type: 'TECHNICAL_TIE',
     };
   }
@@ -291,7 +318,7 @@ export const calculateFinalResult = (
   if (!missionSuccess && saboteurIdentified) {
     return {
       title: '😤 VICTORIA AMARGA',
-      description: 'Falló la misión, pero identificasteis al saboteador',
+      description: 'Falló la misión, pero identificasteis al traidor',
       type: 'BITTER_VICTORY',
     };
   }

@@ -1,71 +1,62 @@
 // ============================================================================
-// TIPOS PRINCIPALES DEL JUEGO SABOTAJE
+// TIPOS PRINCIPALES DEL JUEGO SABOTAJE - ACTUALIZADOS
 // ============================================================================
 
-/**
- * Roles posibles de un jugador
- */
 export type PlayerRole = 'INNOCENT' | 'SABOTEUR';
 
-/**
- * Fases del juego en orden cronológico
- */
 export type GamePhase = 
-  | 'START'              // Pantalla inicial
-  | 'CONFIG'             // Configuración de jugadores
-  | 'WARNING'            // Advertencia antes de iniciar
-  | 'ROLE_ASSIGNMENT'    // Asignación de roles (pass & play)
-  | 'MISSION'            // Pantalla principal del juego
-  | 'VOTING'             // Fase de votación
-  | 'RESOLUTION'         // Resultado de la decisión
-  | 'EVENT'              // Evento de interferencia (opcional)
-  | 'FINAL_JUDGMENT'     // Juicio final para identificar saboteador
-  | 'REVELATION'         // Revelación de roles y línea de tiempo
-  | 'END';               // Resultado final
+  | 'START'
+  | 'CONFIG'
+  | 'WARNING'
+  | 'ROLE_ASSIGNMENT'
+  | 'MISSION'
+  | 'VOTING'
+  | 'RESOLUTION'
+  | 'EVENT'
+  | 'FINAL_JUDGMENT'
+  | 'REVELATION'
+  | 'END';
 
-/**
- * Tipo de ping que puede colocar un jugador
- */
 export type PingType = 'SAFE' | 'SUSPICIOUS' | null;
 
-/**
- * Opciones disponibles en cada ronda de decisión
- */
 export interface DecisionOption {
   id: string;
-  label: string;          // "Cable Rojo", "Cable Azul", etc.
-  isCorrect: boolean;     // Si es la opción correcta
-  votes: number;          // Votos acumulados
+  label: string;
+  isCorrect: boolean;
+  votes: number;
 }
 
 /**
- * Estructura de un jugador
+ * ⚡ NUEVO: Marcador de sospecha
+ */
+export interface SuspicionMarker {
+  type: string;           // Tipo de comportamiento sospechoso
+  round: number;          // Ronda en la que ocurrió
+}
+
+/**
+ * Jugador con marcadores de sospecha
  */
 export interface Player {
   id: string;
   name: string;
   role: PlayerRole | null;
-  clue: string | null;          // Pista que recibe el jugador
-  hasVoted: boolean;             // Si ya votó en la ronda actual
-  currentVote: string | null;    // ID de la opción votada
-  ping: PingType;                // Ping colocado en la ronda
-  pingsUsed: number;             // Pings usados en el juego
+  clue: string | null;
+  hasVoted: boolean;
+  currentVote: string | null;
+  ping: PingType;
+  pingsUsed: number;
+  suspicionMarkers?: SuspicionMarker[]; // ⚡ NUEVO
 }
 
-/**
- * Registro de una acción en la línea de tiempo
- */
 export interface TimelineEvent {
-  timestamp: number;             // Tiempo en segundos desde inicio
+  timestamp: number;
   type: 'VOTE' | 'PING' | 'DECISION' | 'EVENT';
   playerId?: string;
   description: string;
-  data?: Record<string, unknown>;                 // Datos adicionales del evento
+  data?: Record<string, unknown>;
 }
 
-/**
- * Evento de interferencia
- */
 export interface GameEvent {
   type: 'HIDDEN_INFO' | 'BLIND_VOTE' | 'TIME_PRESSURE';
   description: string;
@@ -73,46 +64,29 @@ export interface GameEvent {
 }
 
 /**
- * Estado completo del juego
+ * Estado del juego con presión de tiempo
  */
 export interface GameState {
-  // Fase actual
   phase: GamePhase;
-  
-  // Jugadores
   players: Player[];
   totalPlayers: number;
-  currentPlayerIndex: number;    // Para pass & play
-  
-  // Configuración
+  currentPlayerIndex: number;
   saboteurCount: number;
-  
-  // Estado de la misión
-  stability: number;             // Puntos de estabilidad (3 a 0)
-  currentRound: number;          // Ronda actual
-  totalRounds: number;           // Total de rondas en la partida
-  
-  // Tiempo
-  timeLeft: number;              // Segundos restantes
-  totalTime: number;             // Tiempo total inicial
-  timerActive: boolean;          // Si el timer está corriendo
-  
-  // Decisiones
+  stability: number;
+  currentRound: number;
+  totalRounds: number;
+  timeLeft: number;
+  totalTime: number;
+  timerActive: boolean;
   currentOptions: DecisionOption[];
   correctOptionId: string | null;
-  
-  // Resultados
   missionSuccess: boolean | null;
-  identifiedSaboteur: string | null;  // ID del jugador identificado
-  
-  // Eventos y timeline
+  identifiedSaboteur: string | null;
   currentEvent: GameEvent | null;
   timeline: TimelineEvent[];
+  lastDecisionTime: number; // ⚡ NUEVO: Para calcular penalización
 }
 
-/**
- * Configuración inicial del juego
- */
 export interface GameConfig {
   minPlayers: number;
   maxPlayers: number;
