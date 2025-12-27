@@ -1,8 +1,9 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { useGameState } from '@/hooks/useGameState';
 import { StartScreen } from '@/components/screens/StartScreen';
+import { HowToPlayScreen } from '@/components/screens/HowToPlayScreen';
 import { ConfigScreen } from '@/components/screens/ConfigScreen';
 import { WarningScreen } from '@/components/screens/WarningScreen';
 import { RoleAssignmentScreen } from '@/components/screens/RoleAssignmentScreen';
@@ -13,10 +14,12 @@ import { RevelationScreen } from '@/components/screens/RevelationScreen';
 import { GroupVotingScreen } from '@/components/screens/GroupVotingScreen';
 
 export default function Home() {
+  // Estado local para pantalla de reglas
+  const [showHowToPlay, setShowHowToPlay] = useState(false);
+
   const {
     gameState,
     currentPlayer,
-    timePressureWarning, // ⚡ NUEVO
     goToConfig,
     startWarning,
     assignRolesAndClues,
@@ -28,10 +31,39 @@ export default function Home() {
     submitGroupVote,
   } = useGameState();
 
+  // Manejar navegación de reglas
+  const handleHowToPlay = () => {
+    setShowHowToPlay(true);
+  };
+
+  const handleBackFromRules = () => {
+    setShowHowToPlay(false);
+  };
+
+  const handleStartFromRules = () => {
+    setShowHowToPlay(false);
+    goToConfig();
+  };
+
+  // Si está en pantalla de reglas
+  if (showHowToPlay) {
+    return (
+      <HowToPlayScreen
+        onBack={handleBackFromRules}
+        onStartGame={handleStartFromRules}
+      />
+    );
+  }
+
   const renderPhase = () => {
     switch (gameState.phase) {
       case 'START':
-        return <StartScreen onStart={goToConfig} />;
+        return (
+          <StartScreen 
+            onStart={goToConfig}
+            onHowToPlay={handleHowToPlay}
+          />
+        );
 
       case 'CONFIG':
         return <ConfigScreen onStartGame={startWarning} />;
@@ -58,7 +90,7 @@ export default function Home() {
             currentRound={gameState.currentRound}
             totalRounds={gameState.totalRounds}
             options={gameState.currentOptions}
-            lastDecisionTime={gameState.lastDecisionTime} // ⚡ NUEVO
+            lastDecisionTime={gameState.lastDecisionTime}
             onStartVoting={startVoting}
           />
         );
